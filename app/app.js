@@ -176,12 +176,14 @@ function moneySummary() {
   return { budget, paid, committed, left, next };
 }
 
+// Counts people: each plus-one counts as an extra person alongside their guest.
 function guestCounts(list = S.guests) {
+  const people = (arr) => arr.reduce((a, g) => a + 1 + (g.plus_one ? 1 : 0), 0);
   return {
-    total: list.length,
-    yes: list.filter((g) => g.rsvp === 'yes').length,
-    no: list.filter((g) => g.rsvp === 'no').length,
-    awaiting: list.filter((g) => g.rsvp === 'awaiting').length,
+    total: people(list),
+    yes: people(list.filter((g) => g.rsvp === 'yes')),
+    no: people(list.filter((g) => g.rsvp === 'no')),
+    awaiting: people(list.filter((g) => g.rsvp === 'awaiting')),
     invited: list.filter((g) => g.invited).length,
   };
 }
@@ -363,8 +365,8 @@ function viewMoney() {
 
 // Guests
 function guestRow(g) {
-  const note = [g.dietary, g.is_child ? 'Child' : '', g.plus_one ? '+1' : '', g.table_no ? `Table ${g.table_no}` : ''].filter(Boolean).join(' · ');
-  const label = { yes: 'Coming', no: 'Can’t come', awaiting: g.invited ? 'Awaiting' : 'Not invited' }[g.rsvp];
+  const note = [g.plus_one ? 'Plus-one' : '', g.dietary, g.is_child ? 'Child' : '', g.table_no ? `Table ${g.table_no}` : ''].filter(Boolean).join(' · ');
+  const label = { yes: 'Coming', no: 'Can’t come', awaiting: 'Awaiting' }[g.rsvp];
   return `<button class="row" data-open="guests:${g.id}" style="min-height:48px"><div class="main"><div class="t">${esc(g.name || 'Unnamed')}</div>${note ? `<div class="m">${esc(note)}</div>` : ''}</div><span class="pill p-${g.rsvp}">${label}</span></button>`;
 }
 
@@ -459,12 +461,14 @@ const FIELDS = {
   guests: [
     { k: 'name', type: 'title', ph: 'Guest name' },
     { k: 'rsvp', type: 'seg', label: 'RSVP', opts: [['awaiting', 'Awaiting'], ['yes', 'Coming'], ['no', 'Can’t come']] },
-    { row: [{ k: 'household', type: 'text', label: 'Household / group', ph: 'e.g. Smith family', list: 'households' }, { k: 'side', type: 'select', label: 'Side', opts: [['both', 'Both'], ['rob', 'Rob'], ['ruth', 'Ruth']] }] },
-    { k: 'invited', type: 'toggle', label: 'Invite sent' },
-    { k: 'dietary', type: 'text', label: 'Dietary needs', ph: 'e.g. Vegetarian' },
-    { row: [{ k: 'plus_one', type: 'toggle', label: 'Plus-one' }, { k: 'is_child', type: 'toggle', label: 'Child' }] },
-    { k: 'table_no', type: 'int', label: 'Table number' },
-    { k: 'notes', type: 'textarea', label: 'Notes' },
+    { row: [{ k: 'household', type: 'text', label: 'Family / group', ph: 'e.g. Smith family', list: 'households' }, { k: 'side', type: 'select', label: 'Side', opts: [['both', 'Both'], ['rob', 'Rob'], ['ruth', 'Ruth']] }] },
+    { k: 'plus_one', type: 'toggle', label: 'Bringing a plus-one' },
+    { more: [
+      { k: 'invited', type: 'toggle', label: 'Invite sent' },
+      { k: 'dietary', type: 'text', label: 'Dietary needs', ph: 'e.g. Vegetarian' },
+      { row: [{ k: 'is_child', type: 'toggle', label: 'Child' }, { k: 'table_no', type: 'int', label: 'Table number' }] },
+      { k: 'notes', type: 'textarea', label: 'Notes' },
+    ] },
   ],
   ideas: [
     { k: 'kind', type: 'seg', label: 'Type', opts: [['photo', 'Photo'], ['link', 'Link'], ['note', 'Note']] },
@@ -511,7 +515,8 @@ function openSheet(table, id, isNew = false) {
   let body;
   if (table === 'settings') body = settingsHtml();
   else {
-    body = FIELDS[table].map((f) => f.row ? `<div class="pair">${f.row.map((x) => fieldHtml(x, r)).join('')}</div>` : fieldHtml(f, r)).join('');
+    const one = (f) => f.row ? `<div class="pair">${f.row.map((x) => fieldHtml(x, r)).join('')}</div>` : fieldHtml(f, r);
+    body = FIELDS[table].map((f) => f.more ? `<details class="more"><summary>More details</summary><div class="more-in">${f.more.map(one).join('')}</div></details>` : one(f)).join('');
     if (table === 'costs' && (r.phone || r.email || r.website)) {
       body += `<div class="pair">${r.phone ? `<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="tel:${esc(r.phone)}">Call</a>` : ''}${r.email ? `<a class="btn" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="mailto:${esc(r.email)}">Email</a>` : ''}</div>`;
     }
@@ -547,7 +552,7 @@ function closeSheet() {
   S.sheet = null;
   $sheetRoot.innerHTML = '';
   document.body.style.overflow = '';
-  if (sh.table !== 'settings') {
+  if (sh.table !== 'settings' && S[sh.table]) {
     const r = S[sh.table].find((x) => x.id === sh.id);
     const tk = TITLE_KEY[sh.table];
     const blank = r && !String(r[tk] || '').trim() && !(sh.table === 'ideas' && (r.image_path || r.url || r.note));
@@ -580,7 +585,7 @@ function queue(k, v) {
 async function addNew(tab) {
   if (tab === 'plan') { const r = await create('tasks', { title: '', owner: S.planWho === 'all' ? 'both' : S.planWho }); if (r) openSheet('tasks', r.id, true); }
   if (tab === 'money') { const r = await create('costs', { name: '' }); if (r) openSheet('costs', r.id, true); }
-  if (tab === 'guests') { const r = await create('guests', { name: '', side: S.guestSide === 'all' ? 'both' : S.guestSide }); if (r) openSheet('guests', r.id, true); }
+  if (tab === 'guests') { openQuickAdd(); return; }
   if (tab === 'ideas') { const r = await create('ideas', { kind: 'note', added_by: S.me.display_name, topic: S.ideaTopic === 'All' ? '' : S.ideaTopic }); if (r) openSheet('ideas', r.id, true); }
   render();
 }
@@ -623,9 +628,90 @@ function exportCsv(t) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// ---------- Quick add guests ----------
+// Each line is one guest. A blank line starts a new family or group. "+1" after a name (or on its own line) marks a plus-one.
+const QA = { text: '', side: 'both', one: false, house: '' };
+
+function parseGuests(text) {
+  const groups = [[]];
+  const plusRe = /^(?:\+\s*1|plus[\s-]*one|\+\s*guest)$/i;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.split('\t')[0].replace(/^\s*(?:[-*\u2022\u00b7]|\d+[.)])\s+/, '').trim();
+    if (!line) { if (groups[groups.length - 1].length) groups.push([]); continue; }
+    if (plusRe.test(line)) { const last = groups.flat().slice(-1)[0]; if (last) last.plus_one = true; continue; }
+    const m = line.match(/^(.*?)[\s,]*\(?\s*(?:\+\s*1|plus[\s-]*one|\+\s*guest)\s*\)?$/i);
+    const name = (m ? m[1] : line).replace(/[\s,]+$/, '').trim();
+    if (name) groups[groups.length - 1].push({ name, plus_one: !!m });
+  }
+  return groups.filter((g) => g.length);
+}
+
+function houseName(g) {
+  if (g.length < 2) return '';
+  const join = (a) => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} & ${a[a.length - 1]}`;
+  const parts = g.map((p) => p.name.split(/\s+/));
+  const sur = parts.map((p) => (p.length > 1 ? p[p.length - 1] : ''));
+  if (sur[0] && sur.every((x) => x.toLowerCase() === sur[0].toLowerCase())) return `${join(parts.map((p) => p.slice(0, -1).join(' ')))} ${sur[0]}`;
+  return join(g.map((p) => p.name));
+}
+
+function qaGroups() {
+  const groups = parseGuests(QA.text);
+  if (!QA.one) return groups.map((g) => ({ house: houseName(g), people: g }));
+  const all = groups.flat();
+  return all.length ? [{ house: QA.house.trim() || houseName(all), people: all }] : [];
+}
+
+function qaPreview() {
+  const gs = qaGroups();
+  const n = gs.reduce((a, g) => a + g.people.length, 0);
+  const plus = gs.reduce((a, g) => a + g.people.filter((p) => p.plus_one).length, 0);
+  const prev = document.getElementById('qa-prev');
+  const btn = document.getElementById('qa-add');
+  const hw = document.getElementById('qa-house-wrap');
+  if (hw) hw.hidden = !QA.one;
+  const hi = document.getElementById('qa-house');
+  if (hi && QA.one && !QA.house) hi.placeholder = houseName(gs[0]?.people || []) || 'e.g. Smith family';
+  if (!prev) return;
+  prev.innerHTML = n ? `<div class="sec-head"><h2>Preview</h2><span class="small">${plural(n, 'guest')}${plus ? ` + ${plural(plus, 'plus-one')}` : ''}</span></div>
+    <div class="card">${gs.map((g) => `<div class="group-h"><span>${esc(g.house || 'On their own')}</span><span>${g.people.length}</span></div>${g.people.map((p) => `<div class="row" style="min-height:40px"><div class="main t">${esc(p.name)}</div>${p.plus_one ? '<span class="pill p-yes">+1</span>' : ''}</div>`).join('')}`).join('')}</div>` : '';
+  btn.disabled = !n;
+  btn.textContent = n ? `Add ${plural(n, 'guest')}` : 'Add guests';
+}
+
+function openQuickAdd() {
+  Object.assign(QA, { text: '', one: false, house: '', side: S.guestSide === 'all' ? 'both' : S.guestSide });
+  S.sheet = { table: 'quickguests' };
+  $sheetRoot.innerHTML = `<div class="backdrop" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Add guests">
+    <div class="grab"></div>
+    <div class="sheet-top"><span class="small" style="font-weight:600">Add guests</span><button class="icon-btn" data-act="close" aria-label="Close" style="border:0">${icon('close')}</button></div>
+    <div class="field"><label for="qa-text">Names, one per line</label>
+      <textarea id="qa-text" rows="7" placeholder="Jane Smith&#10;Tom Smith&#10;&#10;Priya Patel +1" autocomplete="off"></textarea>
+      <div class="small">Type or paste from your notes or a spreadsheet. Leave a <b>blank line</b> between families or groups. Put <b>+1</b> after a name for a plus-one.</div></div>
+    <div class="field"><div class="lab">Whose side</div><div class="seg" role="group" aria-label="Whose side">${[['both', 'Both'], ['rob', 'Rob'], ['ruth', 'Ruth']].map(([k, l]) => `<button type="button" aria-pressed="${QA.side === k}" data-qaside="${k}">${l}</button>`).join('')}</div></div>
+    <label class="toggle" for="qa-one">All one family or group<input id="qa-one" type="checkbox"></label>
+    <div class="field" id="qa-house-wrap" hidden><label for="qa-house">Family or group name</label><input id="qa-house" type="text" autocomplete="off"></div>
+    <div id="qa-prev" class="sec"></div>
+    <div class="sticky-foot"><button class="btn primary" id="qa-add" data-act="qaAdd" disabled style="width:100%">Add guests</button></div>
+  </div></div>`;
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => document.getElementById('qa-text')?.focus(), 60);
+}
+
+async function qaAdd() {
+  const rows = qaGroups().flatMap((g) => g.people.map((p) => ({ name: p.name, plus_one: p.plus_one, household: g.house, side: QA.side })));
+  if (!rows.length) return;
+  const btn = document.getElementById('qa-add'); btn.disabled = true; btn.textContent = 'Adding\u2026';
+  const { data, error } = await sb.from('guests').insert(rows).select();
+  if (error) { console.error(error); toast('Couldn\u2019t add those guests. Check your connection.'); btn.disabled = false; qaPreview(); return; }
+  S.guests.push(...data);
+  S.sheet = null; $sheetRoot.innerHTML = ''; document.body.style.overflow = '';
+  render(); toast(`Added ${plural(data.length, 'guest')}`);
+}
+
 // ---------- Events ----------
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('[data-act],[data-open],[data-set],[data-toggle],[data-segf],[data-export]');
+  const el = e.target.closest('[data-act],[data-open],[data-set],[data-toggle],[data-segf],[data-export],[data-qaside]');
   if (!el) return;
   if (el.dataset.act === 'close' && e.target !== el && el.classList.contains('backdrop')) return; // clicks inside the sheet
   if (el.dataset.open) { const [t, id] = el.dataset.open.split(':'); openSheet(t, id); return; }
@@ -642,10 +728,12 @@ document.addEventListener('click', async (e) => {
     queue(el.dataset.segf, el.dataset.val); return;
   }
   if (el.dataset.export) { exportCsv(el.dataset.export); return; }
+  if (el.dataset.qaside) { QA.side = el.dataset.qaside; el.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el))); return; }
   const act = el.dataset.act;
   if (act === 'settings') openSheet('settings', 1);
   else if (act === 'close') closeSheet();
   else if (act === 'add') addNew(currentTab());
+  else if (act === 'qaAdd') qaAdd();
   else if (act === 'timeline') { S.planView = 'timeline'; }
   else if (act === 'toggleLater') { S.showLater = !S.showLater; render(); }
   else if (act === 'toggleDone') { S.showDone = !S.showDone; render(); }
@@ -660,6 +748,8 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.id === 'qa-text') { QA.text = el.value; qaPreview(); return; }
+  if (el.id === 'qa-house') { QA.house = el.value; qaPreview(); return; }
   if (el.id === 'guest-search') { S.guestQuery = el.value; document.getElementById('guest-list').innerHTML = guestListHtml(); return; }
   if (!el.dataset.f || el.type === 'checkbox' || el.tagName === 'SELECT' || el.type === 'date') return;
   let v = el.value;
@@ -670,6 +760,7 @@ document.addEventListener('input', (e) => {
 
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.id === 'qa-one') { QA.one = el.checked; qaPreview(); return; }
   if (el.dataset.photo && el.files?.[0]) { uploadPhoto(el.files[0]); return; }
   if (!el.dataset.f) return;
   if (el.type === 'checkbox') queue(el.dataset.f, el.checked);

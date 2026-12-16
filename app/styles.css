@@ -128,3 +128,12 @@ nav.tabs a[aria-current="page"] span { background: var(--soft); }
 .err { color: var(--no-fg); font-size: 14px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (min-width: 700px) { main.page { padding-top: 28px; } }
+details.more { border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+details.more > summary { min-height: 48px; padding: 0 14px; display: flex; align-items: center; font-size: 15px; font-weight: 600; color: var(--accent); cursor: pointer; list-style: none; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::after { content: '+'; margin-left: auto; font-size: 20px; }
+details.more[open] > summary::after { content: '\2212'; }
+.more-in { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 14px; }
+.btn:disabled { opacity: .5; }
+.sticky-foot { position: sticky; bottom: calc(-24px - env(safe-area-inset-bottom)); margin: 0 -20px calc(-24px - env(safe-area-inset-bottom)); padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+[hidden] { display: none !important; }
